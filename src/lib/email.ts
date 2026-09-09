@@ -2,13 +2,31 @@ import nodemailer from 'nodemailer';
 import fs from 'fs';
 import path from 'path';
 
+const smtpHost = process.env.SMTP_HOST || 'smtp.office365.com';
+const smtpPort = Number(process.env.SMTP_PORT) || 587;
+const smtpUser = process.env.SMTP_USER;
+const smtpPass = process.env.SMTP_PASSWORD;
+const smtpService = process.env.SMTP_SERVICE;
+const smtpSecure = process.env.SMTP_SECURE === 'true' || smtpPort === 465;
+const mailProvider = process.env.MAIL_PROVIDER?.toLowerCase();
+const graphTenantId = process.env.MICROSOFT_TENANT_ID;
+const graphClientId = process.env.MICROSOFT_CLIENT_ID;
+const graphClientSecret = process.env.MICROSOFT_CLIENT_SECRET;
+const graphMailFrom = process.env.MICROSOFT_MAIL_FROM || process.env.SMTP_FROM || smtpUser;
+
 const transporter = nodemailer.createTransport({
-  host: process.env.SMTP_HOST || 'smtp.gmail.com',
-  port: Number(process.env.SMTP_PORT) || 587,
-  secure: false,
-  auth: {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASSWORD,
+  ...(smtpService ? { service: smtpService } : { host: smtpHost }),
+  port: smtpPort,
+  secure: smtpSecure,
+  requireTLS: !smtpSecure,
+  auth: smtpUser && smtpPass ? {
+    user: smtpUser,
+    pass: smtpPass,
+  } : undefined,
+  tls: {
+    // Office 365 requires modern TLS and can fail auth on older protocols.
+    minVersion: 'TLSv1.2',
+    servername: smtpHost,
   },
 });
 
@@ -35,13 +53,120 @@ interface EmailOptions {
   cc?: string;
   subject: string;
   html: string;
+  replyTo?: string;
 }
 
-export async function sendEmail({ to, cc, subject, html }: EmailOptions) {
+function splitEmailList(value?: string) {
+  return (value || '')
+    .split(',')
+    .map((email) => email.trim())
+    .filter(Boolean);
+}
+
+function toGraphRecipients(value?: string) {
+  return splitEmailList(value).map((address) => ({
+    emailAddress: { address },
+  }));
+}
+
+function shouldUseMicrosoftGraph() {
+  if (mailProvider === 'microsoft-graph') {
+    return true;
+  }
+
+  return Boolean(graphTenantId && graphClientId && graphClientSecret && graphMailFrom && !smtpPass);
+}
+
+async function getMicrosoftGraphAccessToken() {
+  if (!graphTenantId || !graphClientId || !graphClientSecret) {
+    throw new Error('MICROSOFT_TENANT_ID, MICROSOFT_CLIENT_ID, and MICROSOFT_CLIENT_SECRET are required for Microsoft Graph mail');
+  }
+
+  const body = new URLSearchParams({
+    client_id: graphClientId,
+    client_secret: graphClientSecret,
+    grant_type: 'client_credentials',
+    scope: 'https://graph.microsoft.com/.default',
+  });
+
+  const response = await fetch(`https://login.microsoftonline.com/${graphTenantId}/oauth2/v2.0/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body,
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`Microsoft Graph token request failed (${response.status}): ${errorText}`);
+  }
+
+  const tokenResponse = await response.json() as { access_token?: string };
+  if (!tokenResponse.access_token) {
+    throw new Error('Microsoft Graph token response did not include an access token');
+  }
+
+  return tokenResponse.access_token;
+}
+
+async function sendMicrosoftGraphEmail({ to, cc, subject, html, replyTo }: EmailOptions) {
+  if (!graphMailFrom) {
+    throw new Error('MICROSOFT_MAIL_FROM, SMTP_FROM, or SMTP_USER is required for Microsoft Graph mail');
+  }
+
+  const accessToken = await getMicrosoftGraphAccessToken();
+  const message: Record<string, unknown> = {
+    subject,
+    body: {
+      contentType: 'HTML',
+      content: html,
+    },
+    toRecipients: toGraphRecipients(to),
+  };
+
+  const ccRecipients = toGraphRecipients(cc);
+  if (ccRecipients.length > 0) {
+    message.ccRecipients = ccRecipients;
+  }
+
+  const replyToRecipients = toGraphRecipients(replyTo);
+  if (replyToRecipients.length > 0) {
+    message.replyTo = replyToRecipients;
+  }
+
+  const response = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(graphMailFrom)}/sendMail`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      message,
+      saveToSentItems: true,
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`Microsoft Graph sendMail failed (${response.status}): ${errorText}`);
+  }
+}
+
+export async function sendEmail({ to, cc, subject, html, replyTo }: EmailOptions) {
+  if (shouldUseMicrosoftGraph()) {
+    return sendMicrosoftGraphEmail({ to, cc, subject, html, replyTo });
+  }
+
+  const fromEmail = process.env.SMTP_FROM || smtpUser;
+
+  if (!fromEmail) {
+    throw new Error('SMTP_FROM or SMTP_USER is required to send email');
+  }
+
   return transporter.sendMail({
-    from: `"Sky Birds" <${process.env.SMTP_USER}>`,
+    from: `"Sky Birds" <${fromEmail}>`,
     to,
     cc,
+    replyTo,
     subject,
     html,
   });
@@ -116,6 +241,39 @@ export function contactNotificationTemplate(data: {
           <p style="color: #0F1F3D; font-size: 14px; line-height: 1.6; margin: 0;">${data.message}</p>
         </div>
       </div>
+    </div>
+  `;
+}
+
+export function contactConfirmationTemplate(data: {
+  fullName: string;
+  email: string;
+  phone?: string;
+  company?: string;
+  destination?: string;
+  travelers?: string;
+  message?: string;
+}) {
+  return `
+    <div style="font-family: 'Plus Jakarta Sans', Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #FAF9F6; padding: 40px 24px;">
+      <div style="text-align: center; margin-bottom: 32px;">
+        ${emailBrandMarkup()}
+      </div>
+      <div style="background: white; border-radius: 16px; padding: 40px 32px; box-shadow: 0 4px 24px rgba(15,31,61,0.08);">
+        <h2 style="color: #0F1F3D; font-size: 22px; margin: 0 0 16px;">We've Received Your Enquiry!</h2>
+        <p style="color: #4A5568; font-size: 15px; line-height: 1.6;">Hi ${data.fullName},</p>
+        <p style="color: #4A5568; font-size: 15px; line-height: 1.6;">Thank you for reaching out to Sky Birds. Our corporate travel desk has received your enquiry and will get back to you within <strong>4 business hours</strong> with a customized quote.</p>
+        <div style="background: #FAF9F6; border-radius: 12px; padding: 20px; margin: 20px 0;">
+          <p style="color: #8A96A8; font-size: 12px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: 1px;">Your Enquiry Summary</p>
+          <table style="width: 100%; border-collapse: collapse;">
+            ${data.company ? `<tr><td style="padding: 6px 0; color: #8A96A8; font-size: 13px; width: 40%;">Company</td><td style="padding: 6px 0; color: #0F1F3D; font-size: 14px;">${data.company}</td></tr>` : ''}
+            ${data.destination ? `<tr><td style="padding: 6px 0; color: #8A96A8; font-size: 13px;">Destination</td><td style="padding: 6px 0; color: #0F1F3D; font-size: 14px;">${data.destination}</td></tr>` : ''}
+            ${data.travelers ? `<tr><td style="padding: 6px 0; color: #8A96A8; font-size: 13px;">Travelers</td><td style="padding: 6px 0; color: #0F1F3D; font-size: 14px;">${data.travelers}</td></tr>` : ''}
+          </table>
+        </div>
+        <p style="color: #8A96A8; font-size: 13px; line-height: 1.6;">If you need to reach us sooner, call us at <strong>+91 90991 99590</strong> or <strong>+91 92740 43135</strong> (Mon–Sat, 9am–7pm IST).</p>
+      </div>
+      <p style="color: #8A96A8; font-size: 12px; text-align: center; margin-top: 24px;">© 2026 Sky Birds. All rights reserved.</p>
     </div>
   `;
 }

@@ -61,6 +61,12 @@ export default function WhyUsSection() {
     };
   }, [current, testimonials.length]);
 
+  const currentTestimonial = testimonials[current];
+  const currentTestimonialImage =
+    typeof currentTestimonial?.imageUrl === 'string' && currentTestimonial.imageUrl.trim()
+      ? currentTestimonial.imageUrl.trim()
+      : '/assets/images/no_image.png';
+
   return (
     <section
       id="why-us"
@@ -100,8 +106,8 @@ export default function WhyUsSection() {
                     transition={{ duration: 0.5 }}
                     className="flex h-full w-full flex-col items-center justify-center p-6 text-center sm:p-8"
                   >
-                    <p className="mb-4 font-serif text-base italic text-navy sm:text-lg md:text-2xl">"{testimonials[current].quote}"</p>
-                    <span className="font-bold text-navy text-base md:text-lg">{testimonials[current].name}</span>
+                    <p className="mb-4 font-serif text-base italic text-navy sm:text-lg md:text-2xl">"{currentTestimonial.quote}"</p>
+                    <span className="font-bold text-navy text-base md:text-lg">{currentTestimonial.name}</span>
                   </motion.div>
                 </AnimatePresence>
               )}
@@ -111,11 +117,11 @@ export default function WhyUsSection() {
               <div className="absolute bottom-0 right-2 z-20 translate-y-1/2 sm:-bottom-14 sm:-right-14 sm:translate-y-0">
                 <div className="flex flex-col items-center">
                   <span className="block rounded-full bg-white p-[6px] shadow sm:p-[8px]">
-                    <img src={testimonials[current].imageUrl} alt={testimonials[current].name} className="h-24 w-24 rounded-full object-cover shadow-xl sm:h-36 sm:w-36" />
+                    <img src={currentTestimonialImage} alt={currentTestimonial.name} className="h-24 w-24 rounded-full object-cover shadow-xl sm:h-36 sm:w-36" />
                   </span>
                   <div className="flex gap-0.5 mt-2 justify-center">
                     {[1,2,3,4,5].map((s) => (
-                      <span key={s} className="text-base sm:text-xl" style={{ color: s <= Math.round(testimonials[current].rating) ? '#E8A020' : '#D1D5DB' }}>&#9733;</span>
+                      <span key={s} className="text-base sm:text-xl" style={{ color: s <= Math.round(currentTestimonial.rating) ? '#E8A020' : '#D1D5DB' }}>&#9733;</span>
                     ))}
                   </div>
                 </div>

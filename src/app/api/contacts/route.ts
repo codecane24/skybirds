@@ -2,7 +2,29 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import Contact from '@/models/Contact';
 import { auth } from '@/lib/auth';
-import { sendEmail, contactNotificationTemplate } from '@/lib/email';
+import { sendEmail, contactNotificationTemplate, contactConfirmationTemplate } from '@/lib/email';
+
+function getEmailErrorDetails(error: unknown) {
+  if (!error || typeof error !== 'object') {
+    return { message: String(error) };
+  }
+
+  const err = error as {
+    message?: string;
+    code?: string;
+    responseCode?: number;
+    command?: string;
+    response?: string;
+  };
+
+  return {
+    message: err.message,
+    code: err.code,
+    responseCode: err.responseCode,
+    command: err.command,
+    response: err.response,
+  };
+}
 
 export async function GET() {
   try {
@@ -32,21 +54,35 @@ export async function POST(req: NextRequest) {
     await connectDB();
     const contact = await Contact.create(data);
 
-    // Send notification email to admin with CC
-    const adminEmail = process.env.ADMIN_EMAIL;
-    const ccEmail = 'vikramsingh.vks06@gmail.com';
-    if (adminEmail) {
+    // Send notification email to the enquiry mailbox with optional CC.
+    const enquiryEmail = process.env.CONTACT_ENQUIRY_EMAIL || process.env.ADMIN_EMAIL || 'sunny@skybirds.net';
+    const ccEmail = process.env.CONTACT_CC_EMAIL || process.env.ADMIN_CC_EMAIL;
+    if (enquiryEmail) {
       try {
         await sendEmail({
-          to: adminEmail,
+          to: enquiryEmail,
           cc: ccEmail,
+          replyTo: email,
           subject: `New Contact: ${fullName} — Sky Birds`,
           html: contactNotificationTemplate(data),
         });
-      } catch {
-        // Email failed but contact is saved
+      } catch (emailError) {
+        console.error('Admin notification email failed:', getEmailErrorDetails(emailError));
       }
     }
+
+    // Send confirmation email to the enquirer
+    // if (email) {
+    //   try {
+    //     await sendEmail({
+    //       to: email,
+    //       subject: 'We received your enquiry — Sky Birds',
+    //       html: contactConfirmationTemplate(data),
+    //     });
+    //   } catch (emailError) {
+    //     console.error('Confirmation email failed:', getEmailErrorDetails(emailError));
+    //   }
+    // }
 
     return NextResponse.json({ message: 'Thank you! We will get back to you soon.', id: contact._id }, { status: 201 });
   } catch (error) {
