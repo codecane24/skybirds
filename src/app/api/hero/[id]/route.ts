@@ -4,14 +4,16 @@ import HeroSlide from '@/models/HeroSlide';
 import { auth } from '@/lib/auth';
 import { saveUploadedImage } from '@/lib/upload';
 
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   await connectDB();
-  const slide = await HeroSlide.findById(params.id);
+  const slide = await HeroSlide.findById(id);
   if (!slide) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   return NextResponse.json(slide);
 }
 
-export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   const session = await auth();
   if (!session?.user?.role || !['admin', 'superadmin'].includes(session.user.role)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -20,7 +22,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   let data: Record<string, unknown> = {};
 
   await connectDB();
-  const existing = await HeroSlide.findById(params.id);
+  const existing = await HeroSlide.findById(id);
   if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   if (contentType.includes('multipart/form-data')) {
@@ -55,16 +57,17 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       imageUrl: body.imageUrl && String(body.imageUrl).trim() !== '' ? body.imageUrl : existing.imageUrl,
     };
   }
-  const slide = await HeroSlide.findByIdAndUpdate(params.id, data, { new: true });
+  const slide = await HeroSlide.findByIdAndUpdate(id, data, { new: true });
   return NextResponse.json(slide);
 }
 
-export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   const session = await auth();
   if (!session?.user?.role || !['admin', 'superadmin'].includes(session.user.role)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   await connectDB();
-  await HeroSlide.findByIdAndDelete(params.id);
+  await HeroSlide.findByIdAndDelete(id);
   return NextResponse.json({ success: true });
 }
