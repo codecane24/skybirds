@@ -10,6 +10,13 @@ export interface IPayment extends Document {
   razorpayPaymentId: string;
   razorpaySignature: string;
   status: 'created' | 'captured' | 'failed' | 'refunded';
+  method?: string;
+  failureCode?: string;
+  failureDescription?: string;
+  failureSource?: string;
+  failureStep?: string;
+  failureReason?: string;
+  failedAt?: Date;
   createdAt: Date;
 }
 
@@ -23,6 +30,13 @@ const PaymentSchema = new Schema<IPayment>({
   razorpayPaymentId: { type: String, default: '' },
   razorpaySignature: { type: String, default: '' },
   status: { type: String, enum: ['created', 'captured', 'failed', 'refunded'], default: 'created' },
+  method: { type: String, default: '' },
+  failureCode: { type: String, default: '' },
+  failureDescription: { type: String, default: '' },
+  failureSource: { type: String, default: '' },
+  failureStep: { type: String, default: '' },
+  failureReason: { type: String, default: '' },
+  failedAt: { type: Date },
   createdAt: { type: Date, default: Date.now },
 });
 

@@ -56,12 +56,12 @@ export async function POST(req: NextRequest) {
 
     // Send notification email to the enquiry mailbox with optional CC.
     const enquiryEmail = process.env.CONTACT_ENQUIRY_EMAIL || process.env.ADMIN_EMAIL || 'sunny@skybirds.net';
-    const ccEmail = process.env.CONTACT_CC_EMAIL || process.env.ADMIN_CC_EMAIL;
+   // const ccEmail = process.env.CONTACT_CC_EMAIL || process.env.ADMIN_CC_EMAIL;
     if (enquiryEmail) {
       try {
         await sendEmail({
           to: enquiryEmail,
-          cc: ccEmail,
+        //  cc: ccEmail,
           replyTo: email,
           subject: `New Contact: ${fullName} — Sky Birds`,
           html: contactNotificationTemplate(data),

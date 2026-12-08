@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { finalizePayment } from '@/lib/payments';
+import { finalizePayment, recordPaymentFailure } from '@/lib/payments';
 import { bookingConfirmationTemplate, sendEmail } from '@/lib/email';
 import { format } from 'date-fns';
 import { formatMoney } from '@/lib/currency';
@@ -36,20 +36,48 @@ export async function POST(req: NextRequest) {
           entity?: {
             id?: string;
             order_id?: string;
+            method?: string;
+            error_code?: string;
+            error_description?: string;
+            error_source?: string;
+            error_step?: string;
+            error_reason?: string;
+            created_at?: number;
           };
         };
       };
     };
 
-    if (payload.event !== 'payment.captured') {
+    if (payload.event !== 'payment.failed' && payload.event !== 'payment.captured') {
       return NextResponse.json({ received: true });
     }
 
-    const razorpayPaymentId = payload.payload?.payment?.entity?.id || '';
-    const razorpayOrderId = payload.payload?.payment?.entity?.order_id || '';
+    const paymentEntity = payload.payload?.payment?.entity;
+    const razorpayPaymentId = paymentEntity?.id || '';
+    const razorpayOrderId = paymentEntity?.order_id || '';
 
     if (!razorpayOrderId || !razorpayPaymentId) {
       return NextResponse.json({ error: 'Missing webhook payment details' }, { status: 400 });
+    }
+
+    if (payload.event === 'payment.failed') {
+      const { booking } = await recordPaymentFailure({
+        razorpayOrderId,
+        razorpayPaymentId,
+        method: paymentEntity?.method,
+        failureCode: paymentEntity?.error_code,
+        failureDescription: paymentEntity?.error_description,
+        failureSource: paymentEntity?.error_source,
+        failureStep: paymentEntity?.error_step,
+        failureReason: paymentEntity?.error_reason,
+        failedAt: paymentEntity?.created_at ? new Date(paymentEntity.created_at * 1000) : undefined,
+      });
+
+      if (!booking) {
+        return NextResponse.json({ error: 'Booking record not found' }, { status: 404 });
+      }
+
+      return NextResponse.json({ received: true, bookingId: booking._id });
     }
 
     const { booking, client, wasAlreadyPaid } = await finalizePayment({

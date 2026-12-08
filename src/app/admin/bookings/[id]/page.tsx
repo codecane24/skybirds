@@ -24,6 +24,13 @@ interface PaymentAttempt {
   razorpayOrderId: string;
   razorpayPaymentId: string;
   status: string;
+  method?: string;
+  failureCode?: string;
+  failureDescription?: string;
+  failureSource?: string;
+  failureStep?: string;
+  failureReason?: string;
+  failedAt?: string;
   createdAt: string;
 }
 
@@ -211,13 +218,29 @@ export default function AdminBookingDetailPage() {
                     </span>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm">
-                    <div><span className="text-navy/40">Date:</span> <span className="font-semibold text-navy ml-2">{format(new Date(attempt.createdAt), 'dd MMM yyyy, hh:mm a')}</span></div>
+                    <div><span className="text-navy/40">Date:</span> <span className="font-semibold text-navy ml-2">{format(new Date(attempt.failedAt || attempt.createdAt), 'dd MMM yyyy, hh:mm a')}</span></div>
                     <div><span className="text-navy/40">Amount:</span> <span className="font-semibold text-navy ml-2">{formatMoney(attempt.amount, attempt.currency)}</span></div>
+                    {attempt.method && <div><span className="text-navy/40">Method:</span> <span className="font-semibold text-navy ml-2">{attempt.method}</span></div>}
                     {attempt.currency !== DEFAULT_CURRENCY && (
                       <div><span className="text-navy/40">INR Rate:</span> <span className="font-semibold text-navy ml-2">{attempt.conversionRate?.toLocaleString('en-IN', { maximumFractionDigits: 6 }) || 'N/A'}</span></div>
                     )}
                     <div><span className="text-navy/40">Order ID:</span> <span className="font-mono text-xs ml-2 text-navy">{attempt.razorpayOrderId || 'N/A'}</span></div>
                     <div><span className="text-navy/40">Payment ID:</span> <span className="font-mono text-xs ml-2 text-navy">{attempt.razorpayPaymentId || 'N/A'}</span></div>
+                    {(attempt.failureCode || attempt.failureDescription || attempt.failureReason) && (
+                      <div className="md:col-span-2 rounded-xl bg-red-50 p-3 text-red-800">
+                        <p className="font-semibold">Failure details</p>
+                        {attempt.failureCode && <p>Code: {attempt.failureCode}</p>}
+                        {attempt.failureDescription && <p>Description: {attempt.failureDescription}</p>}
+                        {attempt.failureReason && <p>Reason: {attempt.failureReason}</p>}
+                        {(attempt.failureSource || attempt.failureStep) && (
+                          <p>
+                            {attempt.failureSource && `Source: ${attempt.failureSource}`}
+                            {attempt.failureSource && attempt.failureStep && ' · '}
+                            {attempt.failureStep && `Step: ${attempt.failureStep}`}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
