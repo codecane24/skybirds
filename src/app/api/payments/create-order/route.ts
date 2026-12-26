@@ -23,6 +23,31 @@ function getRazorpayConfig() {
   return { keyId, keySecret };
 }
 
+function getErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message;
+  if (typeof error === 'string' && error) return error;
+
+  if (error && typeof error === 'object') {
+    const value = error as {
+      description?: unknown;
+      message?: unknown;
+      error?: { description?: unknown; reason?: unknown; code?: unknown };
+    };
+    const gatewayError = value.error;
+    if (typeof gatewayError?.description === 'string' && gatewayError.description) {
+      return gatewayError.description;
+    }
+    if (typeof value.description === 'string' && value.description) return value.description;
+    if (typeof gatewayError?.reason === 'string' && gatewayError.reason) return gatewayError.reason;
+    if (typeof value.message === 'string' && value.message) return value.message;
+    if (typeof gatewayError?.code === 'string' && gatewayError.code) {
+      return `Payment gateway error (${gatewayError.code})`;
+    }
+  }
+
+  return 'Unable to create the payment order. Please try again or contact support.';
+}
+
 export async function POST(req: NextRequest) {
   try {
     const { bookingId } = await req.json();
@@ -82,9 +107,6 @@ export async function POST(req: NextRequest) {
     });
   } catch (error) {
     console.error('Create order error:', error);
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Internal server error' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: getErrorMessage(error) }, { status: 500 });
   }
 }
